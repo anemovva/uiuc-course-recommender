@@ -83,7 +83,7 @@ Expected: FAIL — `ModuleNotFoundError: No named module 'crsrec'`
 
 - [ ] **Step 4: Implement `config.py` and `db.py`**
 
-`connect()` creates parent dirs and sets `row_factory = sqlite3.Row` and `PRAGMA foreign_keys=ON`. `init_schema()` uses `CREATE TABLE IF NOT EXISTS` for every table. `courses` has `code TEXT PRIMARY KEY`, `credits_min INT`, `credits_max INT` (separate columns — see Review Focus 1), `level INT`, `gen_ed TEXT` (JSON array), `prereq_text TEXT`. `prereq_expr` holds `expression_json TEXT`. `prereq_notes` holds unparseable constraint text per course. `prereq_edges(course, depends_on, kind)` has `kind IN ('required','corequisite','inferred')` — the UI renders `inferred` differently, so the kind must survive into the table.
+`connect()` creates parent dirs and sets `row_factory = sqlite3.Row` and `PRAGMA foreign_keys=ON`. `init_schema()` uses `CREATE TABLE IF NOT EXISTS` for every table. `courses` has `code TEXT PRIMARY KEY`, `credits_min INT`, `credits_max INT` (separate columns — see Review Focus 1), `level INT`, `gen_ed TEXT` (JSON array), `prereq_text TEXT`. `prereq_expr(course, expression_json TEXT, kind TEXT NOT NULL DEFAULT 'required')` — the kind belongs to the whole expression, so it lives here rather than only on the flattened edges. `prereq_edges(course, depends_on, kind)` is the flattened inverse used by `unblocks`; both are written from the same parse. `prereq_notes` holds unparseable constraint text per course.
 
 - [ ] **Step 5: Run test to verify it passes**
 
@@ -441,7 +441,6 @@ git commit -m "ingest term offerings and derive per-season frequency"
 - Produces:
   - `parse_program_page(html: str) -> ProgramMeta` with `min_hours: int`, `upper_div_min: int`, `sections: list[Section]`
   - `Section` has `name: str`, `kind: "specific"|"minimum_count"|"prose"`, `hours: int|None`, `codes: tuple[str,...]`, `text: str`
-
 - [ ] **Step 1: Write the failing test**
 
 ```python
@@ -459,11 +458,27 @@ def test_parses_technical_core_as_specific_courses():
     assert core.kind == "specific"
     assert {"CS 124", "CS 128", "CS 173", "CS 225", "CS 233"} <= set(core.codes)
 
-def test_prose_rules_are_kept_verbatim_not_evaluated():
+def test_prose_sections_are_kept_verbatim_not_evaluated():
+    # Free Electives carries no codes, only rules; its text must survive untouched
     meta = parse_program_page(FIX)
-    prose = [s for s in meta.sections if s.kind == "prose"]
-    assert prose and all(s.codes == () for s in prose)
-    assert any("technical electives" in s.text.lower() for s in prose)
+    free = next(s for s in meta.sections if s.name == "Free Electives")
+    assert free.kind == "prose" and free.codes == ()
+    assert "Free Electives" in free.text
+
+def test_codes_plus_prose_is_minimum_count_not_prose():
+    # Technical Electives has 189 codes AND a "minimum of six" rule; the rule
+    # states a count, so the section is minimum_count with the codes as its pool
+    meta = parse_program_page(FIX)
+    te = next(s for s in meta.sections if s.name == "Technical Electives")
+    assert te.kind == "minimum_count"
+    assert len(te.codes) > 100
+    assert "technical electives" in te.text.lower()
+
+def test_course_codes_are_normalised_from_non_breaking_spaces():
+    meta = parse_program_page(FIX)
+    core = next(s for s in meta.sections if s.name == "Computer Science Technical Core")
+    assert "\xa0" not in " ".join(core.codes)
+    assert core.codes[0] == "CS 124"
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -473,7 +488,9 @@ Expected: FAIL — `ModuleNotFoundError`
 
 - [ ] **Step 3: Implement**
 
-Walk the page in document order capturing `<h2>`/`<h3>` headings and `<table class="sc_courselist">` blocks, associating each table with the nearest preceding requirement heading. Within a table, a row with `class="codecol"` containing a `bubblelink` is a course; a row with `courselistcomment` is prose. Classify a section `specific` when its rows are all course codes, `prose` when it carries an unevaluable rule. Pull `Minimum hours required for graduation: (\d+)` and `Minimum of (\d+) hours of upper-division`.
+Walk the page in document order. **Requirement section labels are `<p><strong>Name</strong></p>`, not `<h2>`/`<h3>`** — verified against the CS BS fixture, whose headings are "Sample Sequence" and school names, while the seven requirement labels sit in bold paragraphs immediately above each table. Associate each `<table class="sc_courselist">` with the nearest preceding bold-paragraph label. Within a table, a `td.codecol` cell containing `a.bubblelink.code` is a course; its text uses a non-breaking space (`CS\xa0124`) and must be normalised to `"CS 124"`. A `td.courselistcomment` is prose.
+
+Classification, in this order: a section with prose comments **and** course codes is `minimum_count` — the prose states the count and the codes are the pool it is drawn from (this is Technical Electives: 189 codes plus a "minimum of six additional technical electives" rule). A section with only codes is `specific`. A section with only prose is `prose`. Pull `Minimum hours required for graduation: (\d+)` and `Minimum of (\d+) hours of upper-division`.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -497,8 +514,8 @@ git commit -m "parse degree program pages into requirement sections"
 **Interfaces:**
 - Consumes: Tasks 2, 3, 6, 7 parsers; Task 5 fetch
 - Produces:
-  - `discover_subjects() -> list[str]` — the 195 subject slugs
-  - `discover_programs() -> list[tuple[str, str]]` — `(school, slug)` pairs
+  - `discover_subjects(*, html: str | None = None) -> list[str]` — the 195 subject slugs; `html` defaults to a fetch, and tests pass the saved fixture
+  - `discover_programs(*, html: str | None = None) -> list[tuple[str, str]]` — `(school, slug)` pairs
   - `ingest_catalog(conn, subjects: list[str] | None = None) -> IngestReport`
   - `ingest_offerings(conn, terms: list[str]) -> IngestReport`
   - `ingest_programs(conn, programs: list[tuple[str, str]]) -> IngestReport`
@@ -509,7 +526,9 @@ git commit -m "parse degree program pages into requirement sections"
 ```python
 # tests/test_ingest_run.py
 def test_discovery_reads_subjects_from_the_index_page():
-    subjects = discover_subjects()
+    # no network: discovery parses a saved copy of the index page
+    html = Path("tests/fixtures/subject_index.html").read_text()
+    subjects = discover_subjects(html=html)
     assert len(subjects) == 195
     assert "cs" in subjects and "ece" in subjects
 
@@ -579,9 +598,10 @@ git commit -m "orchestrate catalog, offerings and program ingest"
 def make(tmp_path, entries):
     conn = crsrec.db.connect(tmp_path / "t.sqlite"); crsrec.db.init_schema(conn)
     for code, credits in [("CS 124",3),("CS 128",3),("MATH 221",4),("CS 225",4)]:
+        subj, num = code.split()
         conn.execute("INSERT INTO courses (code,subject,number,title,credits_min,credits_max,"
-                     "level,description,gen_ed,prereq_text) VALUES (?,?,?,?,?,0,'','', '','')",
-                     (code, code.split()[0], code.split()[1], code, credits))
+                     "level,description,gen_ed,prereq_text) VALUES (?,?,?,?,?,?,0,'','')",
+                     (code, subj, num, code, credits, credits))
     p = Profile(entries=tuple(Entry(c, s) for c, s in entries), interests="",
                 credits_min=12, credits_max=18, target_term="2027 spring",
                 allow_summer=False, allow_winter=False, program=None)
