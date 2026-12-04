@@ -64,6 +64,11 @@ def _embed(texts: list[str]) -> list[list[float]]:
     return [list(vector) for vector in _embedder().embed(texts)]
 
 
+def embed(texts: list[str]) -> list[list[float]]:
+    """Public wrapper over the lazy fastembed singleton (plan.py scoring)."""
+    return _embed(texts)
+
+
 def _field(course, name: str):
     """Read a field from a sqlite3.Row/mapping or an attribute-bearing object."""
     if hasattr(course, name):
