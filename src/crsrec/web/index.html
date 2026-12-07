@@ -4,9 +4,83 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>UIUC Course Recommender</title>
+    <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <h1>UIUC Course Recommender</h1>
-    <p>Placeholder page; the interactive single-page UI lands with Task 17.</p>
+    <header>
+      <h1>UIUC Course Recommender</h1>
+      <p class="tagline">Local catalog. Local embeddings. Local model. Nothing leaves this machine.</p>
+    </header>
+
+    <main>
+      <section id="profile-region" aria-labelledby="profile-h">
+        <h2 id="profile-h">Profile</h2>
+        <div class="card">
+          <label for="program">Degree program</label>
+          <select id="program"><option value="">(none — 120-hour assumption)</option></select>
+
+          <h3>Taken courses</h3>
+          <div id="chips" class="chips"></div>
+          <form id="chip-form" class="row">
+            <input id="chip-code" placeholder="CS 124" autocomplete="off" required />
+            <select id="chip-status">
+              <option value="completed">completed</option>
+              <option value="in_progress">in progress</option>
+              <option value="transfer">transfer</option>
+            </select>
+            <button type="submit">Add course</button>
+          </form>
+          <p class="hint">Unknown codes are rejected, never silently dropped.</p>
+
+          <label for="interests">Interests</label>
+          <textarea id="interests" rows="3" placeholder="What do you want to study? Optional."></textarea>
+
+          <div class="row">
+            <div>
+              <label for="credits-min">Credit hours min</label>
+              <input id="credits-min" type="number" min="1" value="12" />
+            </div>
+            <div>
+              <label for="credits-max">Credit hours max</label>
+              <input id="credits-max" type="number" min="1" value="18" />
+            </div>
+            <div>
+              <label for="target-term">Target term</label>
+              <input id="target-term" value="2027 spring" />
+            </div>
+          </div>
+
+          <div class="row toggles">
+            <label><input id="allow-summer" type="checkbox" /> take summer</label>
+            <label><input id="allow-winter" type="checkbox" /> take winter</label>
+          </div>
+          <p class="hint">Winter is a one-class online session; the planner caps it at one course per term.</p>
+
+          <div class="row">
+            <button id="save-profile" class="primary">Save profile</button>
+            <button id="recommend">Recommend next semester</button>
+            <button id="plan">Plan to graduation</button>
+          </div>
+          <p id="status" class="status" role="status"></p>
+        </div>
+      </section>
+
+      <section id="next-region" aria-labelledby="next-h">
+        <h2 id="next-h">Next semester</h2>
+        <div id="next-output" class="card"><p class="hint">Save a profile, then recommend.</p></div>
+      </section>
+
+      <section id="plan-region" aria-labelledby="plan-h">
+        <h2 id="plan-h">Plan to graduation</h2>
+        <div id="plan-output" class="card"><p class="hint">Tentative. Gaps are surfaced, never declared complete.</p></div>
+      </section>
+
+      <section id="requirements-region" aria-labelledby="req-h">
+        <h2 id="req-h">Requirements</h2>
+        <div id="requirements-output" class="card"><p class="hint">Pick a degree program to see section gaps.</p></div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
   </body>
 </html>

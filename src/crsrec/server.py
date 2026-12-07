@@ -165,7 +165,9 @@ def list_programs(conn: sqlite3.Connection = Depends(get_conn)):
 
 @app.get("/api/requirements")
 def list_requirements(
-    program: str | None = None, conn: sqlite3.Connection = Depends(get_conn)
+    program: str | None = None,
+    evaluate: bool = False,
+    conn: sqlite3.Connection = Depends(get_conn),
 ):
     query = "SELECT name, kind, hours, codes_json, comment FROM requirements"
     params: tuple = ()
@@ -184,6 +186,37 @@ def list_requirements(
                 "comment": row["comment"],
             }
         )
+    if evaluate:
+        try:
+            profile = load_profile(conn)
+        except ValueError:
+            raise HTTPException(409, "no saved profile; POST /api/profile first")
+        from .ingest.programs import Section
+        from .profile import satisfied_codes
+        from .requirements import evaluate as evaluate_sections
+
+        progress = {
+            item.name: item
+            for item in evaluate_sections(
+                [
+                    Section(
+                        name=item["name"],
+                        kind=item["kind"],
+                        hours=item["hours"],
+                        codes=tuple(item["codes"]),
+                        text=item["comment"] or "",
+                    )
+                    for item in sections
+                ],
+                satisfied_codes(profile),
+            )
+        }
+        for item in sections:
+            item_progress = progress.get(item["name"])
+            item["state"] = item_progress.state
+            item["met"] = list(item_progress.met)
+            item["missing"] = list(item_progress.missing)
+            item["rule"] = item_progress.text
     return sections
 
 

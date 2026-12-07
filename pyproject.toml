@@ -16,6 +16,9 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest>=8.3"]
 
+[project.scripts]
+crsrec = "crsrec.cli:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
