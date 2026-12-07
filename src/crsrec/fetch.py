@@ -72,12 +72,23 @@ def _get_status(url: str) -> int:
         response.close()
 
 
+def _backoff(attempt: int) -> float:
+    return (
+        BACKOFF_SECONDS[attempt]
+        if attempt < len(BACKOFF_SECONDS)
+        else BACKOFF_SECONDS[-1]
+    )
+
+
 def fetch(url: str, *, retries: int = 3) -> str:
     """Return the body for ``url``, serving from cache when possible.
 
     Retries on 404/429/5xx with 1s/2s/4s backoff, then raises
-    :class:`FetchError`. Successful bodies are cached on disk so a re-run of
-    ingest never re-downloads the catalog.
+    :class:`FetchError`. Transport failures (timeouts, resets) are transient
+    too: they retry on the same schedule, and only a persistent failure
+    escapes as :class:`FetchError` — a raw ``requests`` exception would slip
+    past callers that catch :class:`FetchError`. Successful bodies are cached
+    on disk so a re-run of ingest never re-downloads the catalog.
     """
     cached = _cache_read(url)
     if cached is not None:
@@ -85,17 +96,27 @@ def fetch(url: str, *, retries: int = 3) -> str:
 
     attempts = max(1, retries)
     last_status: int | None = None
+    last_error: str | None = None
     for attempt in range(attempts):
-        last_status = _get_status(url)
-        if last_status == 200:
+        try:
+            status = _get_status(url)
+            if status != 200:
+                last_status, last_error = status, None
+                if status not in RETRY_STATUSES:
+                    # A 4xx that is not transient will not fix itself.
+                    raise FetchError(f"{url}: HTTP {status}")
+                if attempt < attempts - 1:
+                    time.sleep(_backoff(attempt))
+                continue
             body = _get(url)
-            _cache_write(url, body)
-            return body
-        if last_status not in RETRY_STATUSES:
-            # A 4xx that is not transient will not fix itself.
-            raise FetchError(f"{url}: HTTP {last_status}")
-        if attempt < attempts - 1:
-            delay = BACKOFF_SECONDS[attempt] if attempt < len(BACKOFF_SECONDS) else BACKOFF_SECONDS[-1]
-            time.sleep(delay)
+        except requests.RequestException as error:
+            last_status, last_error = None, f"{type(error).__name__}: {error}"
+            if attempt < attempts - 1:
+                time.sleep(_backoff(attempt))
+            continue
+        _cache_write(url, body)
+        return body
 
+    if last_error is not None:
+        raise FetchError(f"{url}: {last_error} after {attempts} attempts")
     raise FetchError(f"{url}: last status {last_status} after {attempts} attempts")
