@@ -114,6 +114,18 @@ def test_serve_cli_launches_uvicorn(monkeypatch):
     assert calls and calls[0]["port"] == 8123
 
 
+def test_index_cli_builds_the_vector_index(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(cli_module, "db", SimpleNamespace(connect=lambda path: None))
+    monkeypatch.setattr(
+        cli_module.index, "build_index", lambda conn, qdrant: calls.append(qdrant) or 42
+    )
+    monkeypatch.setattr(cli_module.server, "_qdrant", lambda: "qdrant-handle")
+    assert cli_module.main(["index"]) == 0
+    assert calls == ["qdrant-handle"]
+    assert "42" in capsys.readouterr().out
+
+
 def test_console_script_is_registered():
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     scripts = pyproject["project"].get("scripts", {})

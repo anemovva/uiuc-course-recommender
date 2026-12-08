@@ -11,7 +11,7 @@ import argparse
 
 import uvicorn
 
-from . import config, db, server
+from . import config, db, index, server
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
@@ -33,6 +33,13 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_index(args: argparse.Namespace) -> int:
+    conn = db.connect(config.DB_PATH)
+    count = index.build_index(conn, server._qdrant())
+    print(f"embedded {count} courses into {config.QDRANT_PATH}")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     uvicorn.run(server.app, host=args.host, port=args.port)
     return 0
@@ -50,6 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8000)
     serve_parser.set_defaults(func=_cmd_serve)
+
+    index_parser = subparsers.add_parser(
+        "index", help="embed catalog courses into the local vector index"
+    )
+    index_parser.set_defaults(func=_cmd_index)
 
     args = parser.parse_args(argv)
     return args.func(args)
