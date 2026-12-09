@@ -35,7 +35,13 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
 
 def _cmd_index(args: argparse.Namespace) -> int:
     conn = db.connect(config.DB_PATH)
-    count = index.build_index(conn, server._qdrant())
+    qdrant = server._qdrant()
+    try:
+        count = index.build_index(conn, qdrant)
+    finally:
+        # qdrant-client's __del__ races interpreter shutdown; closing here
+        # keeps the CLI exit clean.
+        qdrant.close()
     print(f"embedded {count} courses into {config.QDRANT_PATH}")
     return 0
 

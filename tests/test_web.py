@@ -116,13 +116,17 @@ def test_serve_cli_launches_uvicorn(monkeypatch):
 
 def test_index_cli_builds_the_vector_index(monkeypatch, capsys):
     calls = []
+    closed = []
+    handle = SimpleNamespace(close=lambda: closed.append(1))
     monkeypatch.setattr(cli_module, "db", SimpleNamespace(connect=lambda path: None))
     monkeypatch.setattr(
         cli_module.index, "build_index", lambda conn, qdrant: calls.append(qdrant) or 42
     )
-    monkeypatch.setattr(cli_module.server, "_qdrant", lambda: "qdrant-handle")
+    monkeypatch.setattr(cli_module.server, "_qdrant", lambda: handle)
     assert cli_module.main(["index"]) == 0
-    assert calls == ["qdrant-handle"]
+    assert calls == [handle]
+    # closing the client silences qdrant-client's shutdown-time __del__ warning
+    assert closed == [1]
     assert "42" in capsys.readouterr().out
 
 
