@@ -90,14 +90,22 @@ def test_offerings_recorded_for_every_crawled_term(monkeypatch, tmp_path):
 
 
 def test_discover_programs_pairs_school_with_slug():
+    # live markup nests programs one level under the school slug, and the
+    # school slug may contain underscores; school hubs and the pdf must not
+    # be mistaken for program pages
     html = """
       <h2>Grainger College of Engineering</h2>
-      <ul><li><a href="/undergraduate/computer-science/">Computer Science</a></li></ul>
+      <ul><li><a href="/undergraduate/engineering/computer-science-bs/">Computer Science</a></li>
+      <li><a href="/undergraduate/eng_aces/agricultural-biological-engineering-bs/">Ag</a></li>
+      <li><a href="/undergraduate/engineering/computer-science-bs/">Computer Science again</a></li></ul>
       <h2>College of Liberal Arts and Sciences</h2>
-      <ul><li><a href="/undergraduate/anthropology/">Anthropology</a></li></ul>
+      <ul><li><a href="/undergraduate/las/">LAS hub</a></li>
+      <li><a href="/undergraduate/las/anthropology/">Anthropology</a></li>
+      <li><a href="/undergraduate/undergraduate.pdf">PDF</a></li></ul>
     """
     assert discover_programs(html=html) == [
-        ("Grainger College of Engineering", "computer-science"),
+        ("Grainger College of Engineering", "computer-science-bs"),
+        ("Grainger College of Engineering", "agricultural-biological-engineering-bs"),
         ("College of Liberal Arts and Sciences", "anthropology"),
     ]
 

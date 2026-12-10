@@ -27,7 +27,9 @@ _SLUG_RE = re.compile(r"[a-z0-9-]+")
 _INDEX_SEGMENT = "courses-of-instruction"
 _HREF_RE = re.compile(r'href="([^"]*)"')
 _H2_RE = re.compile(r"<h2[^>]*>(?P<body>.*?)</h2>", re.DOTALL | re.IGNORECASE)
-_PROGRAM_LINK_RE = re.compile(r'href="[^"]*?/undergraduate/(?P<slug>[a-z0-9-]+)')
+_PROGRAM_LINK_RE = re.compile(
+    r'href="[^"]*?/undergraduate/(?P<school>[a-z0-9_-]+)/(?P<slug>[a-z0-9-]+)/'
+)
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
 
@@ -91,12 +93,16 @@ def discover_programs(*, html: str | None = None) -> list[tuple[str, str]]:
         for match in _PROGRAM_LINK_RE.finditer(html)
     ]
     programs: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     school = ""
     for _, kind, value in sorted(events, key=lambda item: item[0]):
         if kind == "h2":
             school = value
         elif school:
-            programs.append((school, value))
+            pair = (school, value)
+            if pair not in seen:
+                seen.add(pair)
+                programs.append(pair)
     return programs
 
 
