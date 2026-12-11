@@ -76,33 +76,35 @@ def discover_subjects(*, html: str | None = None) -> list[str]:
     return subjects
 
 
-def discover_programs(*, html: str | None = None) -> list[tuple[str, str]]:
-    """``(school, slug)`` pairs from the undergraduate program index.
+def discover_programs(*, html: str | None = None) -> list[tuple[str, str, str]]:
+    """``(school, url_school, slug)`` triples from the undergraduate index.
 
     The school is the nearest preceding ``<h2>``; links before any heading
-    (navigation chrome) are skipped.
+    (navigation chrome) are skipped. ``url_school`` is the school path
+    segment needed to rebuild the program page URL — it differs from the
+    heading text and may contain underscores (``eng_aces``).
     """
     if html is None:
         html = fetch.fetch(config.PROGRAM_INDEX_URL)
-    events: list[tuple[int, str, str]] = [
-        (match.start(), "h2", _clean(match.group("body")))
+    events: list[tuple[int, str, tuple[str, str]]] = [
+        (match.start(), "h2", (_clean(match.group("body")), ""))
         for match in _H2_RE.finditer(html)
     ]
     events += [
-        (match.start(), "link", match.group("slug"))
+        (match.start(), "link", (match.group("school"), match.group("slug")))
         for match in _PROGRAM_LINK_RE.finditer(html)
     ]
-    programs: list[tuple[str, str]] = []
+    programs: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str]] = set()
     school = ""
     for _, kind, value in sorted(events, key=lambda item: item[0]):
         if kind == "h2":
-            school = value
+            school = value[0]
         elif school:
-            pair = (school, value)
-            if pair not in seen:
-                seen.add(pair)
-                programs.append(pair)
+            url_school, slug = value
+            if (url_school, slug) not in seen:
+                seen.add((url_school, slug))
+                programs.append((school, url_school, slug))
     return programs
 
 
@@ -272,15 +274,16 @@ def ingest_programs(
 ) -> IngestReport:
     """Fetch each degree-program page and store its requirement sections.
 
-    ``(school, slug)`` pairs come from :func:`discover_programs`. Sections
-    are DELETE-then-INSERTed per program inside one transaction. Prose
-    sections are stored verbatim and are never evaluated downstream.
+    ``(school, url_school, slug)`` triples come from :func:`discover_programs`;
+    the program page lives one level under the school path segment.
+    Sections are DELETE-then-INSERTed per program inside one transaction.
+    Prose sections are stored verbatim and are never evaluated downstream.
     """
     report = IngestReport()
-    for position, (school, slug) in enumerate(programs):
+    for position, (school, url_school, slug) in enumerate(programs):
         if position:
             time.sleep(delay)
-        url = f"{config.PROGRAM_INDEX_URL.rstrip('/')}/{slug}/"
+        url = f"{config.PROGRAM_INDEX_URL.rstrip('/')}/{url_school}/{slug}/"
         try:
             page = fetch.fetch(url)
         except fetch.FetchError:

@@ -104,9 +104,9 @@ def test_discover_programs_pairs_school_with_slug():
       <li><a href="/undergraduate/undergraduate.pdf">PDF</a></li></ul>
     """
     assert discover_programs(html=html) == [
-        ("Grainger College of Engineering", "computer-science-bs"),
-        ("Grainger College of Engineering", "agricultural-biological-engineering-bs"),
-        ("College of Liberal Arts and Sciences", "anthropology"),
+        ("Grainger College of Engineering", "engineering", "computer-science-bs"),
+        ("Grainger College of Engineering", "eng_aces", "agricultural-biological-engineering-bs"),
+        ("College of Liberal Arts and Sciences", "las", "anthropology"),
     ]
 
 
@@ -126,7 +126,7 @@ def test_ingest_programs_records_sections_as_requirement_rows(monkeypatch, tmp_p
     conn = crsrec.db.connect(tmp_path / "t.sqlite")
     crsrec.db.init_schema(conn)
     report = ingest_programs(
-        conn, [("Grainger College of Engineering", "computer-science")], delay=0
+        conn, [("Grainger College of Engineering", "engineering", "computer-science")], delay=0
     )
     assert report.done == 1
     assert report.failed == []

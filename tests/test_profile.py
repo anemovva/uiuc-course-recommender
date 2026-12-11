@@ -122,7 +122,7 @@ def test_load_program_rebuilds_meta_from_the_database(monkeypatch, tmp_path):
     conn = crsrec.db.connect(tmp_path / "t.sqlite")
     crsrec.db.init_schema(conn)
     ingest_programs(
-        conn, [("Grainger College of Engineering", "computer-science")], delay=0
+        conn, [("Grainger College of Engineering", "engineering", "computer-science")], delay=0
     )
     meta = load_program(conn, "computer-science")
     assert meta is not None
