@@ -90,23 +90,25 @@ def test_offerings_recorded_for_every_crawled_term(monkeypatch, tmp_path):
 
 
 def test_discover_programs_pairs_school_with_slug():
-    # live markup nests programs one level under the school slug, and the
-    # school slug may contain underscores; school hubs and the pdf must not
-    # be mistaken for program pages
+    # the live index is an A-Z link list; school is the URL school segment
+    # (may contain underscores); school hubs and the pdf must not be
+    # mistaken for program pages, and duplicate links collapse
     html = """
-      <h2>Grainger College of Engineering</h2>
+      <div id="atozindex">
+      <h2 class="letternav-head"><a name="A">A</a></h2>
       <ul><li><a href="/undergraduate/engineering/computer-science-bs/">Computer Science</a></li>
       <li><a href="/undergraduate/eng_aces/agricultural-biological-engineering-bs/">Ag</a></li>
-      <li><a href="/undergraduate/engineering/computer-science-bs/">Computer Science again</a></li></ul>
-      <h2>College of Liberal Arts and Sciences</h2>
-      <ul><li><a href="/undergraduate/las/">LAS hub</a></li>
-      <li><a href="/undergraduate/las/anthropology/">Anthropology</a></li>
+      <li><a href="/undergraduate/engineering/computer-science-bs/">Computer Science again</a></li>
+      <li><a href="/undergraduate/eng/">Engineering hub</a></li>
       <li><a href="/undergraduate/undergraduate.pdf">PDF</a></li></ul>
+      <h2 class="letternav-head"><a name="B">B</a></h2>
+      <ul><li><a href="/undergraduate/las/anthropology/">Anthropology</a></li></ul>
+      </div>
     """
     assert discover_programs(html=html) == [
-        ("Grainger College of Engineering", "engineering", "computer-science-bs"),
-        ("Grainger College of Engineering", "eng_aces", "agricultural-biological-engineering-bs"),
-        ("College of Liberal Arts and Sciences", "las", "anthropology"),
+        ("engineering", "computer-science-bs"),
+        ("eng_aces", "agricultural-biological-engineering-bs"),
+        ("las", "anthropology"),
     ]
 
 
@@ -126,14 +128,14 @@ def test_ingest_programs_records_sections_as_requirement_rows(monkeypatch, tmp_p
     conn = crsrec.db.connect(tmp_path / "t.sqlite")
     crsrec.db.init_schema(conn)
     report = ingest_programs(
-        conn, [("Grainger College of Engineering", "engineering", "computer-science")], delay=0
+        conn, [("engineering", "computer-science")], delay=0
     )
     assert report.done == 1
     assert report.failed == []
     program = conn.execute(
         "SELECT * FROM programs WHERE code = 'computer-science'"
     ).fetchone()
-    assert program["school"] == "Grainger College of Engineering"
+    assert program["school"] == "engineering"
     assert program["total_hours"] == 128
     sections = conn.execute(
         "SELECT * FROM requirements WHERE program = 'computer-science'"

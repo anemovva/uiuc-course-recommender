@@ -9,7 +9,6 @@ skip would let a student plan against a catalog that was never read.
 
 from __future__ import annotations
 
-import html as html_lib
 import json
 import re
 import sqlite3
@@ -26,12 +25,9 @@ from .programs import parse_program_page
 _SLUG_RE = re.compile(r"[a-z0-9-]+")
 _INDEX_SEGMENT = "courses-of-instruction"
 _HREF_RE = re.compile(r'href="([^"]*)"')
-_H2_RE = re.compile(r"<h2[^>]*>(?P<body>.*?)</h2>", re.DOTALL | re.IGNORECASE)
 _PROGRAM_LINK_RE = re.compile(
     r'href="[^"]*?/undergraduate/(?P<school>[a-z0-9_-]+)/(?P<slug>[a-z0-9-]+)/'
 )
-_TAG_RE = re.compile(r"<[^>]+>")
-_SPACE_RE = re.compile(r"\s+")
 
 
 @dataclass
@@ -44,11 +40,6 @@ class IngestReport:
 
     done: int = 0
     failed: list[str] = field(default_factory=list)
-
-
-def _clean(text: str) -> str:
-    """Strip tags, decode entities, and collapse whitespace."""
-    return _SPACE_RE.sub(" ", html_lib.unescape(_TAG_RE.sub("", text))).strip()
 
 
 def discover_subjects(*, html: str | None = None) -> list[str]:
@@ -76,35 +67,23 @@ def discover_subjects(*, html: str | None = None) -> list[str]:
     return subjects
 
 
-def discover_programs(*, html: str | None = None) -> list[tuple[str, str, str]]:
-    """``(school, url_school, slug)`` triples from the undergraduate index.
+def discover_programs(*, html: str | None = None) -> list[tuple[str, str]]:
+    """``(school, slug)`` pairs from the undergraduate program index.
 
-    The school is the nearest preceding ``<h2>``; links before any heading
-    (navigation chrome) are skipped. ``url_school`` is the school path
-    segment needed to rebuild the program page URL — it differs from the
-    heading text and may contain underscores (``eng_aces``).
+    The live index is an A-Z link list, so the school is the first URL
+    path segment after ``/undergraduate/`` (it may contain underscores);
+    single-segment hub links and the pdf are not program pages. Order is
+    preserved and exact duplicate links collapse.
     """
     if html is None:
         html = fetch.fetch(config.PROGRAM_INDEX_URL)
-    events: list[tuple[int, str, tuple[str, str]]] = [
-        (match.start(), "h2", (_clean(match.group("body")), ""))
-        for match in _H2_RE.finditer(html)
-    ]
-    events += [
-        (match.start(), "link", (match.group("school"), match.group("slug")))
-        for match in _PROGRAM_LINK_RE.finditer(html)
-    ]
-    programs: list[tuple[str, str, str]] = []
+    programs: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    school = ""
-    for _, kind, value in sorted(events, key=lambda item: item[0]):
-        if kind == "h2":
-            school = value[0]
-        elif school:
-            url_school, slug = value
-            if (url_school, slug) not in seen:
-                seen.add((url_school, slug))
-                programs.append((school, url_school, slug))
+    for match in _PROGRAM_LINK_RE.finditer(html):
+        pair = (match.group("school"), match.group("slug"))
+        if pair not in seen:
+            seen.add(pair)
+            programs.append(pair)
     return programs
 
 
@@ -274,16 +253,16 @@ def ingest_programs(
 ) -> IngestReport:
     """Fetch each degree-program page and store its requirement sections.
 
-    ``(school, url_school, slug)`` triples come from :func:`discover_programs`;
-    the program page lives one level under the school path segment.
+    ``(school, slug)`` pairs come from :func:`discover_programs`; the
+    program page lives one level under the school path segment.
     Sections are DELETE-then-INSERTed per program inside one transaction.
     Prose sections are stored verbatim and are never evaluated downstream.
     """
     report = IngestReport()
-    for position, (school, url_school, slug) in enumerate(programs):
+    for position, (school, slug) in enumerate(programs):
         if position:
             time.sleep(delay)
-        url = f"{config.PROGRAM_INDEX_URL.rstrip('/')}/{url_school}/{slug}/"
+        url = f"{config.PROGRAM_INDEX_URL.rstrip('/')}/{school}/{slug}/"
         try:
             page = fetch.fetch(url)
         except fetch.FetchError:
