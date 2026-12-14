@@ -1,4 +1,5 @@
 import math
+import threading
 from dataclasses import replace
 
 import crsrec.db
@@ -220,3 +221,55 @@ def test_override_is_stored_and_marked_as_an_override(tmp_path):
     loaded = load_override(conn)
     assert loaded.term == "2029 fall"
     assert loaded.is_override is True
+
+
+def test_fill_terminates_when_zero_credit_courses_dominate(tmp_path):
+    """Regression: /api/plan spun for minutes on the live catalog.
+
+    411 live courses carry ``credits_min = 0`` (seminars, research hours).
+    The fill score never looks at credits, so the old loop kept picking
+    zero-credit courses — capacity never shrank — and re-scanned the whole
+    catalog for every pick. The fill must skip non-positive-credit courses
+    and terminate.
+    """
+    conn = crsrec.db.connect(tmp_path / "t.sqlite")
+    crsrec.db.init_schema(conn)
+    for i in range(6000):
+        code = f"SEM {i:04d}"
+        conn.execute(
+            "INSERT INTO courses (code, subject, number, title, credits_min,"
+            " credits_max, level, description, gen_ed, prereq_text)"
+            " VALUES (?, ?, ?, ?, 0, 1, 1, 'desc', '[]', '')",
+            (code, "SEM", i, f"{code} seminar"),
+        )
+        conn.execute(
+            "INSERT INTO offerings (course, year, term) VALUES (?, 2026, 'fall')",
+            (code,),
+        )
+    for code in ("CS 124", "CS 128", "CS 173", "CS 225"):
+        subject, number = code.split()
+        conn.execute(
+            "INSERT INTO courses (code, subject, number, title, credits_min,"
+            " credits_max, level, description, gen_ed, prereq_text)"
+            " VALUES (?, ?, ?, ?, 3, 3, 1, 'desc', '[]', '')",
+            (code, subject, number, f"{code} title"),
+        )
+        conn.execute(
+            "INSERT INTO offerings (course, year, term) VALUES (?, 2026, 'fall')",
+            (code,),
+        )
+    conn.commit()
+    p = profile_with(conn, target="2026 fall", interests="")
+    box: dict = {}
+
+    def run():
+        # sqlite connections are thread-bound; the worker opens its own
+        wconn = crsrec.db.connect(tmp_path / "t.sqlite")
+        box["term"] = graph_constrained_projection(p, wconn, 120)
+        box["semesters"] = plan_semesters(p, wconn, None, box["term"])
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    assert worker.join(timeout=10) is None, "planner fill did not terminate"
+    picks = [pick.code for sem in box["semesters"] for pick in sem.picks]
+    assert not [code for code in picks if code.startswith("SEM ")]

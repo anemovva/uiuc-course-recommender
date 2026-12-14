@@ -185,6 +185,14 @@ def _fill(
     if scored and profile.interests.strip():
         interest_vec = index.embed([profile.interests])[0]
     vec_cache: dict[str, list] = {}
+    # unblocks() walks every edge, so the static score part is computed once
+    # per fill instead of once per candidate per pick
+    static_score = {
+        code: 0.06 * min(unblocks(code, edges), 5)
+        + 0.3 / (2 + offering_counts.get(code, 0))
+        + (0.25 if code in req_codes else 0.0)
+        for code in courses
+    }
 
     placed: dict[str, int] = {}
     results: list[_TermPlan] = []
@@ -203,6 +211,9 @@ def _fill(
                 for code in courses
                 if code not in placed
                 and code not in completed
+                # zero-credit seminars never shrink capacity or add hours;
+                # picking them stalls the fill loop
+                and (courses[code]["credits_min"] or 0) > 0
                 and _prereqs_ready(code, edges, completed, placed, term_idx)
             ]
             if not eligible:
@@ -223,9 +234,7 @@ def _fill(
                         scored,
                         interest_vec,
                         vec_cache,
-                        edges,
-                        offering_counts,
-                        req_codes,
+                        static_score,
                         upper_total,
                     ),
                     code,
@@ -253,18 +262,13 @@ def _score(
     scored,
     interest_vec,
     vec_cache,
-    edges,
-    offering_counts,
-    req_codes,
+    static_score,
     upper_total,
 ) -> float:
     score = 0.0
     if scored and interest_vec is not None:
         score += _cosine(vec_cache.get(code, [0.0]), interest_vec)
-    score += 0.06 * min(unblocks(code, edges), 5)
-    score += 0.3 / (2 + offering_counts.get(code, 0))
-    if code in req_codes:
-        score += 0.25
+    score += static_score.get(code, 0.0)
     if (
         (courses[code]["level"] or 0) >= _UPPER_DIVISION_LEVEL
         and upper_total < UPPER_DIV_MIN_HOURS
