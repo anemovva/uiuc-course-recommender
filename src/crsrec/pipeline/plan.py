@@ -184,7 +184,7 @@ def _fill(
     interest_vec = None
     if scored and profile.interests.strip():
         interest_vec = index.embed([profile.interests])[0]
-    vec_cache: dict[str, list] = {}
+    cos_cache: dict[str, float] = {}
     # unblocks() walks every edge, so the static score part is computed once
     # per fill instead of once per candidate per pick
     static_score = {
@@ -219,12 +219,16 @@ def _fill(
             if not eligible:
                 break
             if scored and interest_vec is not None:
-                missing = [c for c in eligible if c not in vec_cache]
+                missing = [c for c in eligible if c not in cos_cache]
                 if missing:
                     vectors = index.embed(
                         [index.course_text(courses[c]) for c in missing]
                     )
-                    vec_cache.update(zip(missing, vectors))
+                    # cosine against the fixed interest vector is a pure
+                    # Python 384-dim dot product; pay it once per course
+                    cos_cache.update(
+                        zip(missing, (_cosine(v, interest_vec) for v in vectors))
+                    )
             best = min(
                 eligible,
                 key=lambda code: (
@@ -232,8 +236,7 @@ def _fill(
                         code,
                         courses,
                         scored,
-                        interest_vec,
-                        vec_cache,
+                        cos_cache,
                         static_score,
                         upper_total,
                     ),
@@ -260,14 +263,13 @@ def _score(
     code,
     courses,
     scored,
-    interest_vec,
-    vec_cache,
+    cos_cache,
     static_score,
     upper_total,
 ) -> float:
     score = 0.0
-    if scored and interest_vec is not None:
-        score += _cosine(vec_cache.get(code, [0.0]), interest_vec)
+    if scored:
+        score += cos_cache.get(code, 0.0)
     score += static_score.get(code, 0.0)
     if (
         (courses[code]["level"] or 0) >= _UPPER_DIVISION_LEVEL
