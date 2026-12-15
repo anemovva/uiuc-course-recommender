@@ -9,6 +9,7 @@ from crsrec.index import (
     build_index,
     build_query,
     course_text,
+    course_vectors,
     hybrid_search,
     reciprocal_rank_fusion,
 )
@@ -56,6 +57,14 @@ def test_course_text_includes_code_title_and_description():
     )
     assert text.startswith("CS 173 Discrete Structures.")
     assert "Sets and proofs." in text
+
+
+def test_course_vectors_reads_back_the_stored_vectors(tmp_path):
+    conn, qdrant = seed(tmp_path)
+    build_index(conn, qdrant)
+    vectors = course_vectors(qdrant)
+    assert set(vectors) == {code for code, _, _ in COURSES}
+    assert all(len(vector) == 384 for vector in vectors.values())
 
 
 def test_reciprocal_rank_fusion_merges_both_lists():

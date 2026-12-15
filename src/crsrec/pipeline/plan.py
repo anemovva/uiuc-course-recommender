@@ -162,6 +162,7 @@ def _fill(
     scored: bool,
     until_idx: int,
     remaining: int,
+    vectors: dict | None = None,
 ) -> list[_TermPlan]:
     """Deterministic forward fill; the shared engine of both projections."""
     edges = load_edges(conn, "required")
@@ -185,6 +186,12 @@ def _fill(
     if scored and profile.interests.strip():
         interest_vec = index.embed([profile.interests])[0]
     cos_cache: dict[str, float] = {}
+    if scored and interest_vec is not None and vectors:
+        # the collection already holds every course vector; cosine against
+        # the fixed interest vector is a pure Python dot product, pay once
+        cos_cache.update(
+            {code: _cosine(vector, interest_vec) for code, vector in vectors.items()}
+        )
     # unblocks() walks every edge, so the static score part is computed once
     # per fill instead of once per candidate per pick
     static_score = {
@@ -311,6 +318,7 @@ def plan_semesters(
     results = _fill(
         profile, conn, scored=True,
         until_idx=term_index(until), remaining=remaining,
+        vectors=index.course_vectors(qdrant) if qdrant is not None else None,
     )
 
     notes_map: dict[str, list] = {}

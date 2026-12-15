@@ -273,3 +273,30 @@ def test_fill_terminates_when_zero_credit_courses_dominate(tmp_path):
     assert worker.join(timeout=10) is None, "planner fill did not terminate"
     picks = [pick.code for sem in box["semesters"] for pick in sem.picks]
     assert not [code for code in picks if code.startswith("SEM ")]
+
+
+def test_scored_fill_reads_vectors_from_the_index_not_the_embedder(tmp_path, monkeypatch):
+    """The qdrant collection already holds every course vector.
+
+    Re-embedding the eligible pool with fastembed on every request cost a
+    minute-plus; the scored fill must read stored vectors instead.
+    """
+    from crsrec import index as index_mod
+
+    conn = crsrec.db.connect(tmp_path / "t.sqlite")
+    seed(conn)
+    p = profile_with(conn, completed=["CS 124"], target="2026 fall")
+
+    def fake_embed(texts):
+        assert len(texts) == 1, "fill must not re-embed the eligible pool"
+        return [[1.0, 0.0]]
+
+    monkeypatch.setattr(index_mod, "embed", fake_embed)
+    monkeypatch.setattr(
+        index_mod,
+        "course_vectors",
+        lambda qdrant: {code: [1.0, 0.0] for code in FIXTURE},
+    )
+    semesters = plan_semesters(p, conn, object(), "2029 spring")
+    assert semesters
+    assert all(pick.code in FIXTURE for s in semesters for pick in s.picks)

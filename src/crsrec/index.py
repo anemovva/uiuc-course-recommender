@@ -244,6 +244,33 @@ def _lexical_codes(conn: sqlite3.Connection, query: str) -> list[str]:
     return [row["code"] for row in rows]
 
 
+def course_vectors(qdrant) -> dict[str, list[float]]:
+    """Stored course vectors keyed by code, read straight from the collection.
+
+    Re-embedding the catalog on every request cost a minute-plus; the index
+    already holds one vector per course. A missing or unreadable collection
+    yields {} so callers fall back to embedding.
+    """
+    vectors: dict[str, list[float]] = {}
+    try:
+        offset = None
+        while True:
+            points, offset = qdrant.scroll(
+                collection_name=collection_name(),
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=True,
+            )
+            for point in points:
+                vectors[point.payload["code"]] = point.vector
+            if offset is None:
+                break
+    except Exception:  # missing/corrupt collection: fall back to embedding
+        return {}
+    return vectors
+
+
 def hybrid_search(
     qdrant,
     conn: sqlite3.Connection,
