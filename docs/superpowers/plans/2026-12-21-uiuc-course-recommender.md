@@ -768,6 +768,8 @@ git commit -m "add llm client that reads content and rejects malformed output"
 - Consumes: Task 11 `chat_json`, Task 3 `parse_prereq`
 - Produces:
   - `infer_prereqs(conn) -> int` — for courses whose `prereq_text` is non-empty but parsed to an empty expression, ask the LLM for an AND-of-ORs and store it with `kind='inferred'`
+  - `edge_kind(conn, course: str) -> str | None` — the stored kind for a course's expression
+  - `edges_for(conn, course: str) -> tuple[AndOfOrs, ...]`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1118,10 +1120,11 @@ git commit -m "add fastapi server"
 
 ```python
 # tests/test_web.py
-def test_page_serves_and_calls_no_external_assets(client):
+def test_page_serves_and_loads_no_external_assets(client):
     html = client.get("/").text
     assert "Profile" in html and "Next semester" in html and "Plan to graduation" in html
-    assert "cdn." not in html and "https://" not in html.split("<script")[0]  # no CDN deps
+    assert "cdn." not in html
+    assert "app.js" in html   # only the local bundle; no build step, no CDN
 
 def test_ingest_command_is_registered():
     from crsrec.cli import main
